@@ -1,0 +1,42 @@
+WeaponBench v2.2.8 · 洁净源码分发包说明
+========================================
+
+为什么这个压缩包没有 WeaponBenchOverlay.exe？
+--------------------------------------------
+WeaponBench 的界面程序 WeaponBenchOverlay.cs 与 WeaponBenchArmoryUI.cs 是我们自己编写的
+C# 源码，但微软自带的 csc.exe 编译出的程序没有商业代码签名证书。程序使用了底层键盘/鼠标钩子和前台窗口管理
+来实现 Alt+F 独占、鼠标锁定、切屏不抢焦点，这类行为可能被部分在线杀毒引擎误报为
+“键盘记录/可疑程序”，即使源码完全公开且没有任何恶意行为。
+
+为了让上传到 N 网等平台的压缩包本身不包含任何未签名可执行文件，这个“洁净源码分发包”
+只包含明文源码、Lua 脚本、皮肤缩略图、构建脚本，以及一个只含贴图 .uasset 与 info.txt 的
+纯数据资源包（Paks\999-WeaponBenchSkins_P.pak）；不包含 .exe、.dll 或任何可执行代码。
+
+如何使用
+--------
+1. 先确认本机已关闭游戏。
+2. 把整个 WeaponBench 文件夹放到：
+   ...\StateOfDecay2\Binaries\Win64\ue4ss\Mods\WeaponBench\
+   （如果之前装过旧版，请先删除旧的 WeaponBenchOverlay.exe）
+3. 双击运行 WeaponBench 文件夹里的 build_overlay.cmd。
+   它只调用 Windows 自带的 C# 编译器，把 src\WeaponBenchOverlay.cs 与
+   src\WeaponBenchArmoryUI.cs 编译为 WeaponBenchOverlay.exe。源码可在记事本/VS Code 中完整审阅。
+4. 确认 ue4ss\Mods\mods.txt 含有：WeaponBench : 1
+5. 把 WeaponBench\Paks\999-WeaponBenchSkins_P.pak 复制到 %LOCALAPPDATA%\StateOfDecay2\Saved\Paks\ 目录（不要放到游戏 Content\Paks）。
+   这是 v2.2.8 五张自制皮肤贴图必需的数据包（贴图内容沿用 v2.2.7）；它只含 5 个贴图 .uasset 与 info.txt，不含 .exe/.dll。
+6. 启动游戏即可。assets\skins 文件夹必须与编译出的 exe 放在同一目录，否则皮肤缩略图不显示。
+7. 本包 assets\skins 共 6 个缩略图：grass.png、blue.jpg、forest.png、desert.png、sand.png、snow.jpg；
+   sand.png 是 320×240 的单一沙色纯色块（RGB 125,101,72），不使用任何用户截图；blue.jpg 已按 v2.2.6 的蓝系调色板更新（在 v2.2.5 基础上再降 25% 亮度）。
+
+安全提示
+--------
+- 本程序不联网、不下载文件、不读取浏览器/密码/剪贴板、不写注册表启动项、不注入游戏进程。
+- 它只读写模组自己目录下的 ui_state.txt、ui_cmd.txt、ui_skins.txt、ui_skin_items.txt、ui_firemodes.txt 与 assets\skins 缩略图，用于界面、Lua 后端和皮肤/开火模式持久化之间的通信；程序本身不修改游戏安装目录或存档文件。
+  需注意：第 5 步是把贴图数据包复制到 %LOCALAPPDATA%\StateOfDecay2\Saved\Paks，它会覆盖 camo_04_a、camo_03_p、camo_01_p、camo_06_a、rifle_arctic_warfare_a 五个原版贴图槽位；删除该 pak 即恢复原版贴图。
+- 它只在自己可见时拦截发往游戏的输入，并在其他软件前台时完全放行。
+- AutoTest.ps1 是本地自动化测试脚本，仅通过真实键鼠输入和窗口消息操作游戏与工作台；安全自动测试不会点击真实确认，
+  不会提交 Confirm。它还会读取 ue4ss\UE4SS.log 来确认测试期间没有 confirm begin/confirmed，不会修改该日志。
+  测试期间社区经济仍可能自行改变零件/化学制品，因此脚本不把“总数不变”作为唯一的未扣费依据。它还会检查 %LOCALAPPDATA%\StateOfDecay2\Saved\Paks 是否存在 *WeaponBenchSkins*.pak（详见使用说明第九节）。
+- 本地编译出的 exe 哈希可能与作者机器不同（PE 时间戳/模块标识不同），这是正常的。
+- 如果本机杀毒软件对本地编译结果仍给出启发式警告，请将完整源码提交厂商复核，或仅在
+  你信任源码的前提下添加排除项。
