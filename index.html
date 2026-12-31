@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="WeaponBench v2.2.8 — State of Decay 2 武器工作台模组、源码与构建说明">
+  <title>WeaponBench v2.2.8 · 模组主页 · WeaponBench</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="index.html"><span class="brand-mark">WB</span><span class="brand-text">WeaponBench<small>State of Decay 2 · 38.2</small></span></a>
+      <nav class="nav" aria-label="主导航">
+        <a href="index.html" class="active">模组主页</a>
+<a href="source.html">完整源码</a>
+<a href="build.html">构建说明</a>
+<a href="changelog.html">版本记录</a>
+<a href="index.html#downloads">下载</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+
+  <section class="hero">
+    <div class="wrap hero-inner">
+      <div class="kicker">STATE OF DECAY 2 · 38.2 · UE4SS LUA + .NET WINFORMS</div>
+      <h1>WeaponBench <span class="ver-badge">v2.2.8</span></h1>
+      <p class="lead">在主/副武器槽之间热切换配件、恢复系统默认、按具体武器保存皮肤。五槽位皮肤资源包让蓝色、森林、沙漠、沙色和雪地真正显示在枪身上。</p>
+      <div class="buttons">
+        <a class="btn btn-primary" href="downloads/WeaponBench_v2.2.8_sod2_38.2_web.zip" download>下载运行包 <span class="small">2.34 MB</span></a>
+        <a class="btn btn-secondary" href="downloads/WeaponBench_v2.2.8_clean_source_web.zip" download>下载洁净源码包 <span class="small">2.34 MB</span></a>
+        <a class="btn btn-ghost" href="source.html">浏览完整源码</a>
+        <a class="btn btn-ghost" href="build.html">构建说明</a>
+      </div>
+      <p class="hero-note">非官方模组 · 单人游戏 · 自动测试不会点击“确认修改” · 请先备份存档</p>
+    </div>
+  </section>
+
+  <section class="stat-strip">
+    <div class="wrap stat-grid">
+      <div class="stat"><b>6</b><span>种枪械皮肤</span></div>
+      <div class="stat"><b>32</b><span>种瞄具 / 机瞄</span></div>
+      <div class="stat"><b>90</b><span>种弹夹</span></div>
+      <div class="stat"><b>4</b><span>个配件分类</span></div>
+      <div class="stat"><b>v2.2.8</b><span>当前版本</span></div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <div class="section-head">
+        <div><span class="eyebrow">LATEST FIX</span><h2>v2.2.8 修复</h2></div>
+        <a class="text-link" href="changelog.html">全部版本记录 →</a>
+      </div>
+      <div class="grid two">
+        <article class="card feature-card">
+          <span class="pill">MCX 鱼鹰红爪步枪</span>
+          <h3>皮肤现在真正覆盖枪身</h3>
+          <p><code>Assault_MCX_01</code> 网格有两个材质槽：槽 0 是机械瞄具，槽 1 是枪身。v2.2.7 只改槽 0，所以之前只看到机瞄变色；v2.2.8 只选择第一个非瞄具的枪身材质槽，因此只改槽 1，机瞄保持原版。</p>
+          <p class="muted">M416 仍只改槽 0 机匣，槽 1 枪管保持原版；X36C 等单槽枪行为不变。瞄具、瞄准镜、镜片材质槽不会被上色。</p>
+          <a class="text-link" href="source.html#file-scripts-main-lua">查看后端源码 →</a>
+        </article>
+        <article class="card feature-card">
+          <span class="pill">按件绑定</span>
+          <h3>读档时不再抢占/丢失绑定</h3>
+          <p>v2.2.8 先按精确位置绑定所有已定位记录，再处理 <code>unknown</code>；<code>unknown</code> 只接受精确配件指纹的唯一匹配。无法确定的记录保留在 <code>ui_skin_items.txt</code> 中，不再丢弃。</p>
+          <p class="muted">同一型号的第二把武器（背包/社区柜）不会继承第一把的皮肤；具体物品通过装备槽、背包格或社区柜位置与型号/配件指纹找回。</p>
+          <a class="text-link" href="build.html#troubleshooting">绑定排查 →</a>
+        </article>
+      </div>
+      <figure class="figure">
+        <img src="assets/mcx_body_fix.png" alt="MCX_RT 修复对照：未绑定时两个材质槽都是原版；绑定 forest 后只有槽 1 枪身为 forest，槽 0 机瞄保持原版" loading="lazy">
+        <figcaption>实机对照（夜间截图已提亮）：左为未绑定 MCX_RT；右为绑定 forest 的 MCX_RT。材质探针确认槽 0 机瞄仍是原版 <code>m_Assault_MCX_sights_01_a</code>，槽 1 枪身为 <code>MaterialInstanceDynamic</code>，Diffuse 指向 <code>camo_03_p</code>。瞄准具/镜片槽不参与皮肤。</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section section-alt">
+    <div class="wrap">
+      <div class="section-head"><div><span class="eyebrow">FEATURES</span><h2>功能</h2></div></div>
+      <div class="grid three">
+        <article class="card"><h3>主 / 副武器</h3><p>自动识别主武器与副武器槽；顶部页签一键切换。当前角色、存档与武器信息实时读取。</p></article>
+        <article class="card"><h3>枪口 / 瞄具 / 弹夹</h3><p>从游戏运行时目录读取 32 种瞄具与 90 种弹夹；枪口从社区补给柜扣减，替换下的旧枪口自动返还。</p></article>
+        <article class="card"><h3>恢复系统默认</h3><p>读取武器蓝图 CDO 的 <code>Resource.Mods</code>，一键把瞄具/弹夹恢复为系统原配；UI 只进入“待应用”，确认后才扣 10 份零件。</p></article>
+        <article class="card"><h3>6 种枪械皮肤</h3><p>草地、蓝色、森林、沙漠、沙色、雪地，另可恢复系统颜色。应用或恢复消耗 1 份化学制品。</p></article>
+        <article class="card"><h3>按具体武器保存</h3><p><code>ui_skin_items.txt</code> 记录每把武器的位置、型号、耐久、弹药与配件指纹。同型号其他武器保持自己的皮肤。</p></article>
+        <article class="card"><h3>安全自动测试</h3><p>只操作界面与待应用项，不提交确认、不换枪、不扣物资；检查游戏前台、鼠标锁定、语言切换、分页与提示。</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <div class="section-head"><div><span class="eyebrow">SKINS</span><h2>皮肤与资源包</h2></div></div>
+      <div class="skin-grid">
+        <div class="skin-card"><img src="assets/skins/grass.png" alt="草地迷彩"><span>草地迷彩</span></div>
+        <div class="skin-card"><img src="assets/skins/blue.jpg" alt="蓝色迷彩"><span>蓝色迷彩</span></div>
+        <div class="skin-card"><img src="assets/skins/forest.png" alt="森林迷彩"><span>森林迷彩</span></div>
+        <div class="skin-card"><img src="assets/skins/desert.png" alt="沙漠迷彩"><span>沙漠迷彩</span></div>
+        <div class="skin-card"><img src="assets/skins/sand.png" alt="沙色"><span>沙色</span></div>
+        <div class="skin-card"><img src="assets/skins/snow.jpg" alt="雪地迷彩"><span>雪地迷彩</span></div>
+      </div>
+      <div class="notice warn">
+        <b>资源包装在哪里：</b> 把 <code>Paks\999-WeaponBenchSkins_P.pak</code> 复制到
+        <code>%LOCALAPPDATA%\StateOfDecay2\Saved\Paks\999-WeaponBenchSkins_P.pak</code>。
+        不要放进游戏本体的 <code>Content\Paks</code>；旧版 <code>004-WeaponBenchSkins_P.pak</code> 应删除。
+      </div>
+      <p class="muted">这个 pak 以纯数据方式覆盖 <code>camo_04_a</code>、<code>camo_03_p</code>、<code>camo_01_p</code>、<code>camo_06_a</code> 与 <code>rifle_arctic_warfare_a</code> 五个原版贴图槽位。除枪械外，使用这些槽位的角色服装/Arctic Warfare 步枪外观也会改变；删除该 pak 即恢复原版贴图。草地使用的 <code>camo_02_p</code> 与 SCAR-H FDE 不受影响。</p>
+      <figure class="figure">
+        <img src="assets/skin_evidence.png" alt="v2.2.7 皮肤实机对照：两把相同 X36C 只有已绑定的一把显示 forest；M416 snow；雪地槽测试" loading="lazy">
+        <figcaption>皮肤按件绑定与雪地资源包的开发验证：两把相同 X36C 只有已绑定的一把显示 forest；未绑定的 M416 保持原版；雪地槽用纯沙色测试包验证覆盖确实生效。夜间截图已提亮。</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section section-alt" id="downloads">
+    <div class="wrap">
+      <div class="section-head"><div><span class="eyebrow">DOWNLOADS</span><h2>下载 v2.2.8</h2></div><a class="text-link" href="downloads/SHASUMS256.txt">SHA256 清单 →</a></div>
+      <div class="grid two">
+        <article class="download-card">
+          <h3>运行包</h3>
+          <p>直接可用的模组：<code>WeaponBenchOverlay.exe</code>、<code>Scripts\main.lua</code>、皮肤缩略图、自动测试脚本、五槽位皮肤 pak、使用说明与版本记录。</p>
+          <div class="meta"><span>2.34 MB</span><span>WeaponBench_v2.2.8_sod2_38.2_web.zip</span></div>
+          <div class="hash-box">SHA256<br><code>900F0354EF09C02384FAC0F59F7C133F7D7C65745F2993D1260A056FCA07B8C6</code></div>
+          <a class="btn btn-primary" href="downloads/WeaponBench_v2.2.8_sod2_38.2_web.zip" download>下载运行包</a>
+        </article>
+        <article class="download-card">
+          <h3>洁净源码包</h3>
+          <p>完整明文 C# 与 Lua 源码、<code>app.manifest</code>、<code>build_overlay.cmd</code>、AutoTest、文档、皮肤缩略图与皮肤 pak。不含任何 <code>.exe</code>/<code>.dll</code>，可用 Windows 自带的 <code>csc.exe</code> 编译。</p>
+          <div class="meta"><span>2.34 MB</span><span>WeaponBench_v2.2.8_clean_source_web.zip</span></div>
+          <div class="hash-box">SHA256<br><code>3C16A88225DF83D483FB5615A6AC4E60C7DA0883BC638CA29CD8C83F701E13AD</code></div>
+          <a class="btn btn-secondary" href="downloads/WeaponBench_v2.2.8_clean_source_web.zip" download>下载洁净源码包</a>
+        </article>
+      </div>
+      <p class="muted">本站的<a href="source.html">完整源码</a>页可以直接翻阅每个源文件；<a href="build.html">构建说明</a>包含从零编译、安装、重新打包皮肤资源包与运行自动测试的完整步骤。皮肤资源包可<a href="downloads/999-WeaponBenchSkins_P.pak" download>单独下载</a>，SHA256：<code>D5CF57DEBA2DAEA7C04BEC162A371463910F9F73B3E7B2CE35284AD7CA839F28</code>。</p>
+      <p class="muted">隐私说明：网站上的两个 <code>_web</code> 下载包仅把 <code>使用说明.md</code> 里的两条本机路径/用户名替换成占位符；程序、Lua/C# 源码、脚本、皮肤 pak 与原始发布包逐字节相同。因此网站版的 ZIP 哈希与未脱敏的原始包不同，以上方清单为准。</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <div class="section-head"><div><span class="eyebrow">SOURCE &amp; BUILD</span><h2>源码与构建</h2></div></div>
+      <div class="grid three">
+        <a class="link-card" href="source.html"><span class="card-arrow">→</span><h3>完整源码浏览</h3><p>Lua 后端、两个 C# 界面源文件、自动测试、构建脚本、文档与贴图管线工具，逐文件显示并支持原件下载。</p></a>
+        <a class="link-card" href="build.html"><span class="card-arrow">→</span><h3>详细构建说明</h3><p>环境要求、csc 编译命令、UE4SS 安装、Saved\Paks 资源包位置、repak 打包与 AutoTest 运行方式。</p></a>
+        <a class="link-card" href="changelog.html"><span class="card-arrow">→</span><h3>版本记录</h3><p>从 v1.x 到 v2.2.8 的完整历史、验证结果与每个发布包的文件名。</p></a>
+      </div>
+      <div class="notice">
+        <b>关于代码托管：</b> 本站是 v2.2.8 的完整静态快照，内置完整源码浏览与洁净源码 ZIP。若你要把它作为 GitHub/Gitee 仓库长期维护，可按
+        <a href="build.html#site-deploy">构建说明的发布章节</a>创建仓库并上传源码；也可以直接把本站目录部署到 GitHub Pages、Gitee Pages 或 Cloudflare Pages，获得永久网址。
+      </div>
+    </div>
+  </section>
+
+  </main>
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <p><b>WeaponBench v2.2.8</b> · 非官方模组，与 Undead Labs / Xbox Game Studios 无关。使用与修改存档前请先备份。</p>
+      <p class="footer-small">静态站点 · 无外部脚本 · 无跟踪 · 生成于 2027-01-01</p>
+    </div>
+  </footer>
+  <script src="app.js" defer></script>
+</body>
+</html>
