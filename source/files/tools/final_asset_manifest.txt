@@ -1,0 +1,5 @@
+forest	/Game/Art/Characters/Textures/Patterns/camo_03_p	wbpad_forest_26xx	2797620	StateOfDecay2\Content\Art\Characters\Textures\Patterns\camo_03_p.uasset
+desert	/Game/Art/Characters/Textures/Patterns/camo_01_p	wbpad_desert_26xx	2797620	StateOfDecay2\Content\Art\Characters\Textures\Patterns\camo_01_p.uasset
+sand	/Game/Art/Characters/Textures/Patterns/camo_06_a	wbpad_sand_26xxxx	2797620	StateOfDecay2\Content\Art\Characters\Textures\Patterns\camo_06_a.uasset
+snow	/Game/Art/Weapons/Rifle_Arctic_Warfare/rifle_arctic_warfare_a	None	2797620	StateOfDecay2\Content\Art\Weapons\Rifle_Arctic_Warfare\rifle_arctic_warfare_a.uasset
+blue	/Game/Art/Characters/Textures/Patterns/camo_04_a	wbpad_blue_26xxxx	2797620	StateOfDecay2\Content\Art\Characters\Textures\Patterns\camo_04_a.uasset
