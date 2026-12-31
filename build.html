@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="WeaponBench v2.2.8 详细构建、安装、打包与发布说明">
+  <title>WeaponBench v2.2.8 · 构建说明 · WeaponBench</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="index.html"><span class="brand-mark">WB</span><span class="brand-text">WeaponBench<small>State of Decay 2 · 38.2</small></span></a>
+      <nav class="nav" aria-label="主导航">
+        <a href="index.html">模组主页</a>
+<a href="source.html">完整源码</a>
+<a href="build.html" class="active">构建说明</a>
+<a href="changelog.html">版本记录</a>
+<a href="index.html#downloads">下载</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+
+  <section class="page-head">
+    <div class="wrap">
+      <span class="eyebrow">BUILD GUIDE</span>
+      <h1>构建说明</h1>
+      <p class="lead">从洁净源码包编译 <code>WeaponBenchOverlay.exe</code>、安装到 State of Decay 2、重新打包皮肤资源包，并运行安全自动测试。</p>
+    </div>
+  </section>
+  <div class="wrap doc-layout">
+    <aside class="doc-nav">
+      <div class="sidebar-title">本页目录</div>
+      <a href="#requirements">环境要求</a>
+      <a href="#tree">源码结构</a>
+      <a href="#build-exe">构建界面 EXE</a>
+      <a href="#install">安装到游戏</a>
+      <a href="#pak">皮肤资源包与重新打包</a>
+      <a href="#autotest">自动测试</a>
+      <a href="#site-deploy">发布为永久网站</a>
+      <a href="#troubleshooting">常见问题</a>
+    </aside>
+    <div class="doc-content">
+      <section id="requirements" class="doc-section">
+        <h2>1. 环境要求</h2>
+        <table class="doc-table"><thead><tr><th>组件</th><th>要求 / 本机位置</th></tr></thead><tbody>
+          <tr><td>系统</td><td>Windows 10 / 11 64 位</td></tr>
+          <tr><td>游戏</td><td>State of Decay 2（腐烂国度2）38.2，PC 单人</td></tr>
+          <tr><td>模组加载器</td><td>UE4SS 4.0.0 Experimental（Lua 支持），安装到 <code>...\StateOfDecay2\Binaries\Win64\ue4ss\</code></td></tr>
+          <tr><td>C# 编译器</td><td>Windows 自带的 .NET Framework 4.x <code>csc.exe</code>：<code>%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe</code>。无需安装 Visual Studio。</td></tr>
+          <tr><td>Python（可选）</td><td>3.12+，Pillow、NumPy。仅重建贴图时使用。</td></tr>
+          <tr><td>纹理/打包工具（可选）</td><td><code>texconv.exe</code>（Microsoft DirectXTex）与 <code>repak.exe</code>。仅重建/重打皮肤资源包时使用；通常可直接使用包内已生成的 <code>999-WeaponBenchSkins_P.pak</code>。</td></tr>
+        </tbody></table>
+        <div class="notice warn"><b>安全提示：</b>本模组会修改存档中的武器配件与外观。测试或修改前请先备份 <code>%LOCALAPPDATA%\StateOfDecay2\Saved</code> 下实际活动存档，以及模组目录里的 <code>ui_skins.txt</code> / <code>ui_skin_items.txt</code>。本模组是非官方社区项目，与 Undead Labs / Xbox Game Studios 无关。</div>
+      </section>
+
+      <section id="tree" class="doc-section">
+        <h2>2. 源码结构</h2>
+        <p>洁净源码包解压后根目录为 <code>WeaponBench\</code>：</p>
+        <pre class="cmd">WeaponBench\
+├─ Scripts\main.lua                  Lua 后端（实际游戏内存/材料/库存修改）
+├─ src\WeaponBenchOverlay.cs         入口、协议、名称表与旧界面兼容层
+├─ src\WeaponBenchArmoryUI.cs        v2.2.8 自绘军械面板
+├─ src\app.manifest                  WinForms 清单
+├─ AutoTest.ps1 / AutoTest.cmd       安全界面自动测试
+├─ build_overlay.cmd                 一键编译（调用 Windows csc.exe）
+├─ assets\skins\*.png / *.jpg        皮肤选择缩略图
+├─ Paks\999-WeaponBenchSkins_P.pak   最终皮肤资源包（5 个 UASSET + info.txt）
+├─ 使用说明.md
+├─ 版本记录.txt
+└─ 安全版本说明.txt</pre>
+        <p>本站的 <code>tools\</code> 目录（贴图构建工具）是额外参考脚本，不在官方洁净源码 ZIP 中。完整源码可直接在<a href="source.html">源码页</a>逐文件查看。</p>
+      </section>
+
+      <section id="build-exe" class="doc-section">
+        <h2>3. 构建界面 EXE</h2>
+        <p>在洁净源码包解压后的 <code>WeaponBench\</code> 根目录打开 PowerShell 或命令提示符，运行：</p>
+        <pre class="cmd">build_overlay.cmd</pre>
+        <p>该脚本实际等价于下面的命令（如果你要自己手动编译）：</p>
+        <pre class="cmd">"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" ^
+  /nologo /target:winexe /optimize+ /platform:anycpu /codepage:65001 ^
+  /out:WeaponBenchOverlay.exe /win32manifest:src\app.manifest ^
+  /r:System.dll /r:System.Core.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll ^
+  src\WeaponBenchOverlay.cs src\WeaponBenchArmoryUI.cs</pre>
+        <p>成功后生成 <code>WeaponBenchOverlay.exe</code>（约 98,304 字节）。本机最终编译产物 SHA256 为 <code>AF16A1840A273072E67C4B82B5CC60C7FAE67F8824A57416BF7E8D2176271D81</code>；不同机器/时间编译的 PE 时间戳可能使哈希略有不同，这是正常的。验证版本：</p>
+        <pre class="cmd">Get-FileHash .\WeaponBenchOverlay.exe -Algorithm SHA256</pre>
+        <p>EXE 必须和 <code>assets\skins\</code> 放在同一目录，否则皮肤缩略图不显示。</p>
+        <div class="notice"><b>Lua 语法检查（可选）：</b> 需要 Node.js 与 <code>luaparse</code>；本机环境曾用 <code>node check.js luaparse/package Scripts\main.lua</code> 检查，输出 <code>LUA SYNTAX OK</code>。游戏实际加载由 UE4SS 完成。</div>
+      </section>
+
+      <section id="install" class="doc-section">
+        <h2>4. 安装到游戏</h2>
+        <ol class="steps">
+          <li>完全关闭游戏。</li>
+          <li>把整个 <code>WeaponBench\</code> 文件夹复制到：<br><code>...\StateOfDecay2\Binaries\Win64\ue4ss\Mods\WeaponBench\</code></li>
+          <li>在 <code>...\ue4ss\Mods\mods.txt</code> 中加入（保留原来的 DIYBase 等）：<pre class="cmd">DIYBase : 1
+WeaponBench : 1</pre></li>
+          <li>把皮肤资源包复制到用户目录，不是游戏本体目录：<pre class="cmd">%LOCALAPPDATA%\StateOfDecay2\Saved\Paks\999-WeaponBenchSkins_P.pak</pre>
+            如果存在旧的 <code>Content\Paks\004-WeaponBenchSkins_P.pak</code>、<code>Saved\Paks\004-WeaponBenchSkins_P.pak</code> 或其它旧版 WeaponBench 皮肤包，请删除，只保留 <code>999-WeaponBenchSkins_P.pak</code>。</li>
+          <li>启动游戏，进入存档，按 <b>Alt + F</b> 打开工作台；<b>Esc</b> 关闭。</li>
+        </ol>
+        <div class="notice warn"><b>为什么必须放 Saved\Paks：</b> State of Decay 2 从 <code>%LOCALAPPDATA%\StateOfDecay2\Saved\Paks</code> 加载玩家 mod。v2.2.6 及以前把资源包放在游戏本体的 <code>Content\Paks</code>，游戏并没有加载它，这是雪地等自制贴图一直不显示的根因。v2.2.7 起已修正。</div>
+        <p>资源包覆盖的五个原版槽位：<code>camo_04_a</code>、<code>camo_03_p</code>、<code>camo_01_p</code>、<code>camo_06_a</code>、<code>rifle_arctic_warfare_a</code>。除枪械外，使用这些槽位的角色服装与 Arctic Warfare 原生外观也会改变；删除该 pak 可恢复原版。草地 <code>camo_02_p</code> 与 SCAR-H FDE 不受影响。</p>
+        <p>皮肤绑定保存在模组目录 <code>ui_skin_items.txt</code>；旧 <code>ui_skins.txt</code> 用于首次迁移。v2.2.8 会先按精确位置绑定已定位记录；未定位（<code>unknown</code>）记录只做精确配件指纹唯一匹配，并保留而不是丢弃。MCX_RT 的皮肤只作用于第一个非瞄具枪身材质槽（槽 1），槽 0 机瞄保持原版。</p>
+      </section>
+
+      <section id="pak" class="doc-section">
+        <h2>5. 皮肤资源包与重新打包（可选）</h2>
+        <p>包内已有最终 <code>Paks\999-WeaponBenchSkins_P.pak</code>，通常不需要重建。若你要修改贴图或重新打包，请理解它的结构：</p>
+        <table class="doc-table"><thead><tr><th>项目</th><th>值</th></tr></thead><tbody>
+          <tr><td>pak 格式</td><td>V3，Zlib，未加密；mount point <code>../../../</code></td></tr>
+          <tr><td>条目</td><td>5 个 <code>Texture2D</code> UASSET + <code>StateOfDecay2/info.txt</code>，共 6 个</td></tr>
+          <tr><td>每张贴图</td><td>2048×2048，BC1/DXT1，5 级 mip</td></tr>
+          <tr><td>贴图 payload</td><td>2,793,472 字节，从 UASSET 偏移 <code>0x1030</code>（4144）开始</td></tr>
+          <tr><td>UASSET 总大小</td><td>2,797,620 字节（含 4 字节包尾 <code>c1832a9e</code>）</td></tr>
+          <tr><td>最终 pak</td><td>1,564,294 字节，SHA256 <code>D5CF57DEBA2DAEA7C04BEC162A371463910F9F73B3E7B2CE35284AD7CA839F28</code></td></tr>
+        </tbody></table>
+        <p>贴图构建脚本在源码页的 <code>tools\</code> 下；它们要求开发工作区的原始参考缩略图与一个 UASSET 模板（见 <code>tools\TEXTURE_PIPELINE.md</code>）。最终 UASSET 已包含在包内的 pak 中；从零重建需要提供你自己的参考图/模板。</p>
+        <p>重新打包命令（注意输入目录是包含 <code>StateOfDecay2\</code> 的 <b>stage 根目录</b>，不是 <code>StateOfDecay2</code> 子目录）：</p>
+        <pre class="cmd">repak\repak.exe pack --version V3 --compression Zlib -m ../../../ final_pak_stage out.pak</pre>
+        <p>验证条目前缀与 pak 信息：</p>
+        <pre class="cmd">repak\repak.exe list out.pak
+repak\repak.exe info out.pak</pre>
+        <p>正确输出应包含 <code>StateOfDecay2/Content/Art/...</code> 与 <code>StateOfDecay2/info.txt</code>，共 6 个条目。<code>repak</code> 与 <code>texconv</code> 是第三方工具，请从各自官方项目获取。</p>
+      </section>
+
+      <section id="autotest" class="doc-section">
+        <h2>6. 自动测试</h2>
+        <p>安全自动测试只操作界面、页签、分类、分页与“待应用”项，点击“还原”清除选择；不会点击“确认修改”，不会换枪、换配件或提交扣费。运行前关闭游戏内其他菜单，并让游戏处于前台。</p>
+        <pre class="cmd">powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\AutoTest.ps1 ^
+  -ModDir . -OutputDir .\test-output\manual -SkipLaunch -NoPause</pre>
+        <p>游戏未启动时可省略 <code>-SkipLaunch</code>；使用 <code>-SkipLaunch</code> 时“加载后 Windows 指针隐藏”项按设计跳过。脚本会在 <code>test-output\&lt;时间戳&gt;\</code> 保存 <code>report.md</code>、<code>report.json</code> 与界面截图。</p>
+        <p>v2.2.8 的 AutoTest 还会检查 <code>%LOCALAPPDATA%\StateOfDecay2\Saved\Paks</code> 是否存在 <code>*WeaponBenchSkins*.pak</code>。检查项数量会随当前武器的原配/已改装状态变化：本机最终 X36C 测试为 45/45，MCX_RT（装 AssaultRedDot_C、原配 SmallRedDotLowZoom_C）测试为 47/47。测试期间社区经济仍可能自然改变零件/化学制品数量，脚本通过 <code>UE4SS.log</code> 中无 <code>confirm begin/confirmed</code> 断言没有提交扣费。</p>
+      </section>
+
+      <section id="site-deploy" class="doc-section">
+        <h2>7. 发布为永久网站</h2>
+        <p>本站是纯静态站点：<code>index.html</code>、<code>source.html</code>、<code>build.html</code>、<code>changelog.html</code>、<code>styles.css</code>、<code>app.js</code>、<code>assets/</code>、<code>source/</code>、<code>downloads/</code>。所有链接为相对路径，可部署到任意子目录；没有外部脚本、分析或跟踪。</p>
+        <h3>方案 A：GitHub Pages（永久、免费）</h3>
+        <ol class="steps">
+          <li>登录 GitHub，新建一个公开仓库（例如 <code>WeaponBench</code>）。</li>
+          <li>把本站目录内的全部文件上传到仓库（或使用 GitHub Desktop/命令行推送）。</li>
+          <li>仓库 <b>Settings → Pages</b>：Source 选 <code>Deploy from a branch</code>，Branch 选 <code>main</code> / <code>/ (root)</code>，保存。</li>
+          <li>等待 1–2 分钟，页面地址为 <code>https://&lt;你的用户名&gt;.github.io/WeaponBench/</code>。</li>
+        </ol>
+        <h3>方案 B：Gitee Pages（国内访问较快）</h3>
+        <ol class="steps"><li>创建公开仓库并上传本站文件。</li><li>在仓库的“服务 → Gitee Pages”中部署（平台可能要求账号实名/审核）。</li><li>得到 <code>https://&lt;用户名&gt;.gitee.io/&lt;仓库&gt;/</code> 的永久地址。</li></ol>
+        <h3>方案 C：Cloudflare Pages / Netlify（拖拽部署）</h3>
+        <ol class="steps"><li>登录 Cloudflare Pages 或 Netlify。</li><li>选择“直接上传”（Direct Upload），把本站目录拖进去。</li><li>平台会给一个 <code>*.pages.dev</code> / <code>*.netlify.app</code> 网址，并可绑定自定义域名。</li></ol>
+        <div class="notice"><b>本地预览：</b>在站点目录上一级运行<pre class="cmd">python -m http.server 8088 --bind 127.0.0.1 --directory site</pre>然后访问 <code>http://127.0.0.1:8088/</code>。复制按钮通过 <code>fetch</code> 读取原始文件，因此在 <code>http://</code> 下最可靠；直接双击 <code>index.html</code> 也能阅读页面。</div>
+        <p>发布前检查：本站下载的 <code>_web</code> 包已经把 <code>使用说明.md</code> 里的两条本机路径/用户名替换为占位符（<code>%LOCALAPPDATA%</code> / <code>&lt;游戏目录&gt;</code>），源码页也使用同样的占位符。原始发布包仍保留这两条路径示例；对外分享时建议使用网站版。任何文档修改都会改变 ZIP 的 SHA256，请以随包或本站清单为准。</p>
+      </section>
+
+      <section id="troubleshooting" class="doc-section">
+        <h2>8. 常见问题</h2>
+        <h3>编译时找不到 csc.exe</h3>
+        <p>确认系统在 <code>%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe</code> 有 .NET Framework 4.x；本机可直接运行 <code>build_overlay.cmd</code>。不要用旧版 Mono/其他编译器替换，因为原代码使用 WinForms 与 P/Invoke。</p>
+        <h3>Alt+F 没有打开工作台</h3>
+        <p>确认 <code>Scripts\main.lua</code> 在模组目录内、<code>mods.txt</code> 有 <code>WeaponBench : 1</code>、UE4SS 日志显示 <code>backend v2.2.8 starting...</code> 且 <code>overlay launch ok</code>。界面进程必须与 <code>assets\skins</code> 位于同一目录。查看 <code>%TEMP%\WeaponBenchOverlay.log</code>。</p>
+        <h3>皮肤不显示或只显示一部分</h3>
+        <p>先确认资源包位于 <code>%LOCALAPPDATA%\StateOfDecay2\Saved\Paks\999-WeaponBenchSkins_P.pak</code>（不是 <code>Content\Paks</code>），并且没有旧版 004 包抢占；重启游戏。MCX_RT 在 v2.2.8 只改槽 1 枪身，槽 0 机瞄保持原版，这是预期行为。其它多材质槽武器如果出现类似问题，可检查其 <code>SkeletalMesh.Materials</code> 的槽名，并参考 <code>Scripts\main.lua</code> 里的 <code>SIGHT_KEYWORDS</code> / <code>weaponBodySlots</code>。</p>
+        <h3>某把枪的皮肤丢失/显示成别的枪</h3>
+        <p>查看模组目录 <code>ui_skin_items.txt</code>：<code>unknown</code> 行是未定位记录，v2.2.8 会保留它们而不会抢占已定位记录。将目标武器装备后重新应用一次皮肤即可生成精确绑定；旧的 <code>ui_skins.txt</code> 只是迁移来源，不要删除它以免丢失旧记录。若误绑到另一把，装备那把后使用“恢复系统颜色”清除，再对目标把应用。</p>
+        <h3>自动测试报“游戏不在前台”</h3>
+        <p>先点击游戏窗口让它回到前台，再运行 <code>AutoTest.ps1</code>；或用 <code>-SkipLaunch</code> 复用已经进入存档的游戏，并用 <code>Alt+Tab</code>/点击激活游戏。不要在测试期间操作键鼠。检查项数量会随武器是否已改装而变化，关键是 <code>result=PASS</code> 且无 <code>confirm</code>。</p>
+        <h3>我在另一台电脑上打开</h3>
+        <p>本站/运行包与存档无关。把<strong>运行包</strong>和<strong>资源包</strong>分别安装到另一台电脑即可；不要把一份 <code>ui_skin_items.txt</code> 当成存档，它只是皮肤选择记录。若你只在另一台电脑上阅读页面，打开本页面链接即可；下载 ZIP 后解压查看。</p>
+      </section>
+    </div>
+  </div>
+
+  </main>
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <p><b>WeaponBench v2.2.8</b> · 非官方模组，与 Undead Labs / Xbox Game Studios 无关。使用与修改存档前请先备份。</p>
+      <p class="footer-small">静态站点 · 无外部脚本 · 无跟踪 · 生成于 2027-01-01</p>
+    </div>
+  </footer>
+  <script src="app.js" defer></script>
+</body>
+</html>
