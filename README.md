@@ -1,6 +1,6 @@
 # WeaponBench · 腐烂国度2 武器工作台
 
-**v2.2.8** · State of Decay 2 (38.2) · 单人游戏 · UE4SS Lua 后端 + .NET WinForms 界面
+**v2.2.9** · State of Decay 2 (38.2) · 单人游戏 · UE4SS Lua 后端 + .NET WinForms 界面
 
 > 非官方模组，与 Undead Labs / Xbox Game Studios 无关。使用前请自行备份存档。
 
@@ -14,21 +14,22 @@
 | 构建说明（编译、安装、pak 重打包、自动测试、Page 部署） | [构建说明](https://davisowl.github.io/WeaponBench/build.html) |
 | 完整源码浏览器（逐文件、行号、复制与原件下载） | [完整源码](https://davisowl.github.io/WeaponBench/source.html) |
 | 版本记录 | [版本记录](https://davisowl.github.io/WeaponBench/changelog.html) |
-| 下载运行包 | [WeaponBench_v2.2.8_sod2_38.2_web.zip](https://davisowl.github.io/WeaponBench/downloads/WeaponBench_v2.2.8_sod2_38.2_web.zip) |
-| 下载洁净源码包（不含 EXE/DLL） | [WeaponBench_v2.2.8_clean_source_web.zip](https://davisowl.github.io/WeaponBench/downloads/WeaponBench_v2.2.8_clean_source_web.zip) |
+| 下载运行包 | [WeaponBench_v2.2.9_sod2_38.2_web.zip](https://davisowl.github.io/WeaponBench/downloads/WeaponBench_v2.2.9_sod2_38.2_web.zip) |
+| 下载洁净源码包（不含 EXE/DLL） | [WeaponBench_v2.2.9_clean_source_web.zip](https://davisowl.github.io/WeaponBench/downloads/WeaponBench_v2.2.9_clean_source_web.zip) |
 | 单独下载皮肤资源包 | [999-WeaponBenchSkins_P.pak](https://davisowl.github.io/WeaponBench/downloads/999-WeaponBenchSkins_P.pak) |
 | 校验值 | [SHA256 清单](https://davisowl.github.io/WeaponBench/downloads/SHASUMS256.txt) |
 
 网站上的两个 `_web` 安装/源码包已把 `使用说明.md` 中两条本机路径与用户名替换为占位符；程序、Lua/C# 源码、脚本和 pak 的内容与原始发布包逐字节相同。因此 `_web` 包的哈希与未脱敏原始包不同，以上方站内清单为准。
 
-## v2.2.8 修复
+## v2.2.9 修复
 
-- **MCX 鱼鹰红爪步枪皮肤只作用于机械瞄具**：`Assault_MCX_01` 网格的槽 0 是机瞄、槽 1 是枪身。v2.2.7 固定修改槽 0；v2.2.8 改为只选择第一个非瞄具、带 `Diffuse` 参数的枪身材质槽，MCX_RT 因此只改槽 1，槽 0 保持原版。
-- **不改变其他武器的既有范围**：M416 仍只改槽 0 机匣，槽 1 枪管保持原版；X36C 等单槽枪行为不变；瞄具、瞄准镜、镜片类槽位不上色。
-- **读档绑定不再丢失或抢占**：先按精确位置绑定所有已定位记录，再处理 `unknown`；`unknown` 只接受型号与配件指纹均精确相同且唯一匹配的物品，无法确定的记录保留，不再丢弃。
-- 换回未绑定武器时，恢复所有曾被本模组上色的枪身槽；实测 MCX_RT 的槽 0/槽 1 均恢复原版材质。
+- **一个社区的皮肤不再影响其他社区**：v2.2.8 只有一份全局 `ui_skin_items.txt`，而且读档/跟踪时会把记录按当前社区的武器位置重写。v2.2.9 以运行时 `DaytonSaveGame.GameId` 识别当前社区，每个社区写入独立的 `ui_skin_items_<GameId>.txt`，切换社区只读取自己的文件。
+- **旧版全局记录默认隔离**：`ui_skin_items.txt` / `ui_skins.txt` 不再自动套用到任何社区。若要保留旧皮肤，请只在原本添加皮肤的那个社区中创建 `ui_claim_legacy_skins.txt` 并进入一次；记录会导入该社区文件并自动删除标记。
+- **卡顿修复**：隐藏界面时停止周期扫描社区仓库和重写状态；状态内容相同时零写入；皮肤跟踪降到 1 秒周期并一次性建立“型号+改装”索引；鼠标底层钩子只在工作台可见时安装。
+- **实测对比（同一存档 45 条绑定）**：v2.2.8 主循环 tick 平均约 12.2–12.6ms、周期峰值 78–81ms；v2.2.9 隐藏游玩平均约 1.1–1.4ms、稳定峰值 11–12ms，隐藏时 `ui_state.txt` 零写入，界面进程约 0.4% 单核。
+- **社区隔离实测**：“自由之地”的 `Rifle_M14DMR_C` 为 `snow`（Diffuse=`rifle_arctic_warfare_a`）；在“彷徨者”中单独设为 `forest`（Diffuse=`camo_03_p`）后，两个社区各自文件独立，切回自由之地仍为 `snow`。
 
-已安装版本通过最终 AutoTest **PASS 47/47**（当前 MCX 装有 `AssaultRedDot_C`，原配为 `SmallRedDotLowZoom_C`，因此“恢复默认瞄具”路径实际执行）。测试前后 Parts 2383 → 2383、Chemicals 5076 → 5076，`UE4SS.log` 中无 `confirm begin/confirmed`。
+已安装版本通过最终 AutoTest **PASS 45/45**（`v229_final_clean_run1`，`-SkipLaunch`，58.2s，当前主武器 M14DMR、皮肤 snow）。UI 测试未点击确认，`UE4SS.log` 中无 `confirm begin/confirmed`。
 
 ## 安装
 
@@ -38,6 +39,8 @@
 3. 把 `Paks\999-WeaponBenchSkins_P.pak` 复制到
    `%LOCALAPPDATA%\StateOfDecay2\Saved\Paks\`。
 4. 进入存档后按 **Alt + F** 打开工作台，**Esc** 关闭。
+
+从 v2.2.8 升级时必须同时替换 `Scripts\main.lua` 与 `WeaponBenchOverlay.exe`。运行后会按社区生成 `ui_skin_items_<GameId>.txt`，界面打开状态记录在 `ui_view.txt`。
 
 **不要**把 companion pak 放进游戏本体 `Content\Paks`；旧版 `004-WeaponBenchSkins_P.pak` 应删除。该 pak 是纯数据资源包，会覆盖 `camo_04_a`、`camo_03_p`、`camo_01_p`、`camo_06_a`、`rifle_arctic_warfare_a` 五个原版贴图槽位——除枪械外，使用这些槽位的角色服装与 Arctic Warfare 原生外观也会改变；删除 pak 即恢复原版贴图。草地 `camo_02_p` 与 SCAR-H FDE 不受影响。缺少 pak 时界面和配件功能仍可用，但五张自制皮肤会显示为原版贴图。
 
