@@ -814,6 +814,9 @@ try {
     foreach ($storeName in @("ui_skins.txt", "ui_skin_items.txt")) {
         if (Test-Path -LiteralPath (Join-Path $script:modDir $storeName)) { $customStoreFiles += $storeName }
     }
+    foreach ($scopedStore in @(Get-ChildItem -LiteralPath $script:modDir -Filter "ui_skin_items_*.txt" -File -ErrorAction SilentlyContinue)) {
+        $customStoreFiles += $scopedStore.Name
+    }
     if ($customStoreFiles.Count -gt 0) {
         Start-Sleep -Seconds 10
         $st = Read-GameState
@@ -1149,7 +1152,7 @@ finally {
         $screen = [System.Windows.Forms.Screen]::PrimaryScreen
         $report = [pscustomobject]@{
             Tool = "WeaponBench AutoTest"
-            ToolVersion = "2.2.8"
+            ToolVersion = "2.2.9"
             Game = "State of Decay 2 38.2"
             Result = $resultText
             StartedAt = $script:startedAt.ToString("o")
@@ -1170,7 +1173,7 @@ finally {
         [IO.File]::WriteAllText($reportJsonPath, ($report | ConvertTo-Json -Depth 8), (New-Object System.Text.UTF8Encoding($false)))
 
         $md = New-Object System.Text.StringBuilder
-        [void]$md.AppendLine("# WeaponBench v2.2.8 自动测试报告")
+        [void]$md.AppendLine("# WeaponBench v2.2.9 自动测试报告")
         [void]$md.AppendLine("")
         [void]$md.AppendLine("- 结果：**" + $resultText + "**")
         [void]$md.AppendLine("- 开始：" + $script:startedAt.ToString("yyyy-MM-dd HH:mm:ss"))
