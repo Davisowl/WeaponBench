@@ -1,4 +1,4 @@
--- WeaponBench for State of Decay 2 (38.2) -- v2.2.8
+-- WeaponBench for State of Decay 2 (38.2) -- v2.2.9
 -- Alt+F opens the external overlay (WeaponBenchOverlay.exe); this Lua backend performs all game edits.
 -- Muzzle: pulled from the community supply locker, one unit deducted on success.
 -- Scope / magazine: changed with RangedWeaponItemInstance:AddMod; restoring a
@@ -14,10 +14,14 @@ local folder = debug.getinfo(1, "S").source:match("^@(.+[/\\])")
 local root = folder:gsub("Scripts[\\/]$", "")
 local statePath = root .. "ui_state.txt"
 local cmdPath = root .. "ui_cmd.txt"
+local viewPath = root .. "ui_view.txt"
 local exePath = root .. "WeaponBenchOverlay.exe"
 local skinStorePath = root .. "ui_skins.txt"
-local skinItemsPath = root .. "ui_skin_items.txt"
+local legacySkinItemsPath = root .. "ui_skin_items.txt"
+local skinItemsPrefix = root .. "ui_skin_items_"
+local legacyClaimPath = root .. "ui_claim_legacy_skins.txt"
 local legacyFireStorePath = root .. "ui_firemodes.txt"
+local VERSION = "2.2.9"
 
 local function log(...)
     local parts = {}
@@ -130,6 +134,14 @@ local SKIN_FALLBACK_DELAY = 5.0
 -- settling (the game may recreate transient item objects after READY).
 local SKIN_INIT_DELAY = 1.5
 local SKIN_SETTLE_WINDOW = 6.0
+-- v2.2.9 keeps the game thread responsive.  Full inventory/locker position
+-- bookkeeping used to run every 0.5s and unresolved records rescanned every
+-- item for each record; that produced 70-80ms game-thread spikes.  Tracking
+-- is now slower, indexed, and state publishing is throttled (but notice
+-- changes are written immediately).
+local SKIN_TRACK_INTERVAL = 1.0
+local SKIN_LOCKER_INTERVAL = 2.0
+local STATE_PUBLISH_INTERVAL = 0.25
 local SKINS = {
     grass  = { label = "草地迷彩", en = "Grass Camo",    path = "/Game/Art/Characters/Textures/Patterns/camo_02_p" },
     blue   = { label = "蓝色迷彩", en = "Blue Camo",     path = "/Game/Art/Characters/Textures/Patterns/camo_04_a" },
@@ -153,6 +165,13 @@ local S = {
     skinBindings = {},
     skinBindingsLoaded = false,
     skinBindingsDirty = false,
+    stateDirty = false,
+    overlayVisible = false,
+    lastPublish = 0,
+    lastStateText = nil,
+    communityKey = nil,
+    communityName = "",
+    communityStoreFile = nil,
     lastSkinTrack = 0,
     lastLockerTrack = 0,
     lastSkinInitTry = 0,
@@ -168,6 +187,15 @@ local function notice(code, detail)
     S.noticeId = S.noticeId + 1
     S.noticeCode = tostring(code or "ERR_UNKNOWN")
     S.noticeDetail = tostring(detail or "-"):gsub("[\t\r\n]", " ")
+    S.stateDirty = true
+end
+
+local function overlayVisibleNow()
+    local f = io.open(viewPath, "r")
+    if not f then return true end
+    local s = f:read(1)
+    f:close()
+    return s == "1"
 end
 
 local function launchOverlay(quiet)
@@ -769,7 +797,7 @@ local function defaultModsForItemClass(cls)
 end
 
 -- =====================================================================
--- Per-weapon skin bindings (v2.2.7, extended in v2.2.8)
+-- Per-weapon skin bindings (v2.2.7, per-community since v2.2.9)
 -- =====================================================================
 -- A skin is stored for one concrete weapon item, not for its weapon model.
 -- The game recreates /Engine/Transient item objects on every load, so the
@@ -796,8 +824,8 @@ local function trimField(v)
     return (tostring(v):match("^%s*(.-)%s*$")) or ""
 end
 
-local function itemSkinInfo(item)
-    local cls = weaponClassName(item)
+local function itemSkinInfo(item, knownClass)
+    local cls = knownClass or weaponClassName(item)
     local dur, ammo, mods = "0", "0", ""
     local okd, d = pcall(function() return item.Durability end)
     if okd and d ~= nil then
@@ -814,8 +842,121 @@ local function itemSkinInfo(item)
     return cls, dur, ammo, mods
 end
 
-local function readBindingRecords()
-    local f = io.open(skinItemsPath, "r")
+-- v2.2.9: community identity
+-- Every community selected in the main menu is a separate save with its own
+-- DaytonSaveGame.GameId.  v2.2.8 kept one global ui_skin_items.txt, so loading
+-- another community resolved and rewrote the same records to that community's
+-- items.  Bindings now live in ui_skin_items_<gameid>.txt.
+local function textValue(v)
+    if type(v) == "string" then return v end
+    if type(v) == "userdata" then
+        local ok, s = pcall(function() return v:ToString() end)
+        if ok and type(s) == "string" then return s end
+    end
+    return tostring(v or "")
+end
+
+local function guidText(g)
+    if g == nil then return nil end
+    local parts = {}
+    for _, k in ipairs({ "A", "B", "C", "D" }) do
+        local ok, n = pcall(function() return tonumber(g[k]) end)
+        if not ok or type(n) ~= "number" then return nil end
+        if n < 0 then n = n + 4294967296 end
+        parts[#parts + 1] = string.format("%08X", n)
+    end
+    local s = table.concat(parts)
+    if s == "00000000000000000000000000000000" then return nil end
+    return s
+end
+
+local function objectSuffix(obj)
+    local n = fullNameOf(obj)
+    local s = n and n:match("_(%d+)$")
+    return tonumber(s) or -1
+end
+
+local function currentCommunityName(pc)
+    if not validObj(pc) then return "" end
+    local cc, enclave, rec = nil, nil, nil
+    pcall(function() cc = normalize(pc.CommunityComponentBp) end)
+    if not validObj(cc) then return "" end
+    pcall(function() enclave = normalize(cc.CommunityEnclave) end)
+    if not validObj(enclave) then return "" end
+    pcall(function() rec = enclave.Record end)
+    if rec == nil then return "" end
+    local ok, name = pcall(function() return rec.DisplayName end)
+    if not ok then return "" end
+    return trimField(textValue(name))
+end
+
+-- Find the in-memory save the game is currently playing.  Inactive community
+-- metadata has one DaytonSaveGame object per save; the loaded community gets
+-- several freshly deserialized copies, including the highest object index.
+-- Prefer a GameId whose save-data display name matches the player's current
+-- community (and, among duplicates, the highest object suffix).  The GameId
+-- itself stays stable even if the player later renames the community.
+local function resolveCommunityScope(pc)
+    local name = currentCommunityName(pc)
+    S.communityName = name
+    local groups, order = {}, {}
+    local okList, games = pcall(function() return FindAllOf("DaytonSaveGame") end)
+    if okList and type(games) == "table" then
+        for _, g in ipairs(games) do
+            local gid = nil
+            pcall(function() gid = guidText(g.GameId) end)
+            if gid then
+                local grp = groups[gid]
+                if not grp then
+                    grp = { key = gid, display = "", maxSuffix = -1, count = 0 }
+                    groups[gid] = grp
+                    order[#order + 1] = grp
+                end
+                local disp = ""
+                pcall(function() disp = trimField(textValue(g.CommunityDisplayName)) end)
+                if disp ~= "" then grp.display = disp end
+                local sfx = objectSuffix(g)
+                if sfx > grp.maxSuffix then grp.maxSuffix = sfx end
+                grp.count = grp.count + 1
+            end
+        end
+    else
+        log("community id lookup failed", tostring(games))
+    end
+    local chosen, chosenSuffix = nil, -1
+    local fallback = nil
+    for _, grp in ipairs(order) do
+        if not fallback or grp.maxSuffix > fallback.maxSuffix then fallback = grp end
+        if name ~= "" and grp.display == name and grp.maxSuffix > chosenSuffix then
+            chosen, chosenSuffix = grp, grp.maxSuffix
+        end
+    end
+    chosen = chosen or fallback
+    local key
+    if chosen then
+        key = chosen.key
+    else
+        -- Defensive fallback only: derive a deterministic key from the
+        -- community name.  Never fall back to the shared legacy file.
+        local h = 5381
+        for i = 1, #name do h = (h * 33 + string.byte(name, i)) % 4294967296 end
+        local slug = name:gsub("[^%w%-_]", "_"):sub(1, 24)
+        if slug == "" then slug = "unknown" end
+        key = string.format("name_%s_%08X", slug, h)
+    end
+    S.communityKey = key
+    S.communityStoreFile = skinItemsPrefix .. key .. ".txt"
+    log("community skin scope", key, "name=" .. (name ~= "" and name or "-"), "store=" .. key .. ".txt")
+    return true
+end
+
+local function ensureCommunityScope(pc)
+    if S.communityStoreFile then return true end
+    return resolveCommunityScope(pc or S.pc)
+end
+
+local function readBindingRecordsFrom(path)
+    local f = io.open(path, "r")
     if not f then return nil end
     local records = {}
     for line in f:lines() do
@@ -847,8 +988,19 @@ local function readBindingRecords()
     return records
 end
 
+local function readBindingRecords()
+    if not S.communityStoreFile then return nil end
+    return readBindingRecordsFrom(S.communityStoreFile)
+end
+
 local function writeBindingRecords()
-    local lines = { "# WeaponBench v2.2.8 per-item skin bindings" }
+    if not S.communityStoreFile then
+        log("skin binding write skipped: no community scope")
+        return
+    end
+    local communityLabel = tostring(S.communityName or ""):gsub("[\t\r\n]", " ")
+    local lines = { string.format("# WeaponBench v%s per-item skin bindings | community=%s | name=%s",
+        VERSION, tostring(S.communityKey or "?"), communityLabel) }
     for i, rec in ipairs(S.skinRecords) do
         lines[#lines + 1] = table.concat({
             "item" .. i,
@@ -862,7 +1014,7 @@ local function writeBindingRecords()
         }, "\t")
     end
     local ok, err = pcall(function()
-        local f = assert(io.open(skinItemsPath, "w"))
+        local f = assert(io.open(S.communityStoreFile, "w"))
         f:write(table.concat(lines, "\n") .. "\n")
         f:close()
     end)
@@ -965,8 +1117,42 @@ end
 local function initSkinBindings(force)
     S.skinBindings, S.skinRecords = {}, {}
     S.lastSkinTrack, S.lastLockerTrack = 0, 0
+    ensureCommunityScope(S.pc)
     local records = readBindingRecords()
     local mustWrite = false
+    -- Legacy global files are intentionally NOT read automatically: they mix
+    -- communities.  To migrate an old file into exactly one community, create
+    -- ui_claim_legacy_skins.txt, load the intended community once, then remove
+    -- the marker (the mod removes it automatically after the import).
+    local claimRequested = false
+    local claim = io.open(legacyClaimPath, "r")
+    if claim then
+        claim:close()
+        claimRequested = true
+    end
+    if claimRequested then
+        if records == nil then
+            local legacyRecords = readBindingRecordsFrom(legacySkinItemsPath)
+            if legacyRecords and #legacyRecords > 0 then
+                records = legacyRecords
+                mustWrite = true
+                log("claimed legacy per-item skins for this community", #records, S.communityKey)
+            elseif S.skinStore and next(S.skinStore) then
+                log("claimed legacy class skins for this community", #sortedKeys(S.skinStore), S.communityKey)
+            else
+                log("legacy claim requested but no legacy skin records were found")
+            end
+        else
+            log("legacy claim ignored: this community already has its own skin store")
+        end
+        os.remove(legacyClaimPath)
+    elseif records == nil then
+        local legacyProbe = io.open(legacySkinItemsPath, "r")
+        if legacyProbe then
+            legacyProbe:close()
+            log("legacy global skin store is quarantined; create ui_claim_legacy_skins.txt in the intended community to import it")
+        end
+    end
     local invItems = playerInventoryItems()
     local invValid = 0
     for _, it in pairs(invItems) do if validObj(it) then invValid = invValid + 1 end end
@@ -985,44 +1171,46 @@ local function initSkinBindings(force)
     end
     if records == nil then
         records = {}
-        local legacy = sortedKeys(S.skinStore)
-        for _, cls in ipairs(legacy) do
-            local skin = S.skinStore[cls]
-            if SKINS[skin] then
-                local chosen, container, idx = nil, "unknown", 0
-                for tab = 0, 1 do
-                    local w = getWeapon(tab)
-                    if validObj(w) and weaponClassName(w) == cls then
-                        chosen, container, idx = w, (tab == 0) and "main" or "side", (tab == 0) and 1 or 5
-                        break
-                    end
-                end
-                if not chosen then
-                    for i, it in pairs(invItems) do
-                        if validObj(it) and weaponClassName(it) == cls then
-                            chosen, container, idx = it, "inv", i
+        if claimRequested then
+            local legacy = sortedKeys(S.skinStore)
+            for _, cls in ipairs(legacy) do
+                local skin = S.skinStore[cls]
+                if SKINS[skin] then
+                    local chosen, container, idx = nil, "unknown", 0
+                    for tab = 0, 1 do
+                        local w = getWeapon(tab)
+                        if validObj(w) and weaponClassName(w) == cls then
+                            chosen, container, idx = w, (tab == 0) and "main" or "side", (tab == 0) and 1 or 5
                             break
                         end
                     end
-                end
-                if not chosen then
-                    for i, it in pairs(lockerByIdx) do
-                        if validObj(it) and weaponClassName(it) == cls then
-                            chosen, container, idx = it, "locker", i
-                            break
+                    if not chosen then
+                        for i, it in pairs(invItems) do
+                            if validObj(it) and weaponClassName(it) == cls then
+                                chosen, container, idx = it, "inv", i
+                                break
+                            end
                         end
                     end
-                end
-                if chosen then
-                    local _, dur, ammo, mods = itemSkinInfo(chosen)
-                    records[#records + 1] = { class = cls, container = container, index = idx, skin = skin, dur = dur, ammo = ammo, mods = mods }
-                else
-                    log("legacy skin could not be migrated", cls, skin)
+                    if not chosen then
+                        for i, it in pairs(lockerByIdx) do
+                            if validObj(it) and weaponClassName(it) == cls then
+                                chosen, container, idx = it, "locker", i
+                                break
+                            end
+                        end
+                    end
+                    if chosen then
+                        local _, dur, ammo, mods = itemSkinInfo(chosen)
+                        records[#records + 1] = { class = cls, container = container, index = idx, skin = skin, dur = dur, ammo = ammo, mods = mods }
+                    else
+                        log("legacy skin could not be migrated", cls, skin)
+                    end
                 end
             end
+            mustWrite = true
+            log("migrated legacy class skins to per-item bindings", #records, "of", #legacy)
         end
-        mustWrite = true
-        log("migrated legacy class skins to per-item bindings", #records, "of", #legacy)
     end
     local used = {}
     local known, unknown = {}, {}
@@ -1104,6 +1292,10 @@ local function initSkinBindings(force)
     S.skinRecords = finalRecords
     S.skinBindingsLoaded = true
     S.lastLockerTrack = os.clock()
+    -- Bindings (and thus the equipped weapon's displayed skin) are final now;
+    -- publish even while the workbench is hidden so the state file and the
+    -- overlay's hidden readiness/cursor logic never see a stale default skin.
+    S.stateDirty = true
     if mustWrite then writeBindingRecords() end
     log("per-item skin bindings ready", #S.skinRecords, "records", unresolvedCount, "unresolved")
     return true
@@ -1138,13 +1330,44 @@ local function setSkinBinding(item, skin, tab)
     writeBindingRecords()
 end
 
+-- Build one lookup table for unresolved records.  The old code called
+-- exactModsCandidate once per unresolved record, and every call re-read
+-- GetMods/durability/ammo from every carried/locker weapon (O(records x items)).
+-- With 45 records this was the 70-80ms spike every two seconds.  We now
+-- inspect each unbound weapon once and index it by model+mods (O(items)).
+local function buildPendingCandidates(invItems, lockerByIdx, boundNames, wantedClasses)
+    local index = {}
+    local function add(item, container, idx)
+        if not validObj(item) then return end
+        -- Filter by model before reading durability/ammo/mods.  The previous
+        -- version called itemSkinInfo (including GetMods) on every locker item,
+        -- even though only a handful of models were actually wanted.
+        local cls = weaponClassName(item)
+        if not cls or cls == "?" or not wantedClasses[cls] then return end
+        local n = fullNameOf(item)
+        if not n or boundNames[n] then return end
+        local _, _, _, mods = itemSkinInfo(item, cls)
+        local key = cls .. "|" .. tostring(mods or "")
+        local list = index[key]
+        if not list then list = {}; index[key] = list end
+        list[#list + 1] = { item = item, name = n, container = container, index = idx }
+    end
+    for tab = 0, 1 do
+        local w = getWeapon(tab)
+        if validObj(w) then add(w, (tab == 0) and "main" or "side", (tab == 0) and 1 or 5) end
+    end
+    for i, it in pairs(invItems) do add(it, "inv", i) end
+    for i, it in pairs(lockerByIdx) do add(it, "locker", i) end
+    return index
+end
+
 -- Keep the persisted container location (main/side/inventory/locker) in sync
 -- while the game is running.  The transient object name identifies the item
 -- across swaps; the locker is only re-read when needed or every two seconds.
 local function trackSkinBindings()
     if not S.skinBindingsLoaded or #S.skinRecords == 0 then return end
     local now = os.clock()
-    if (now - (S.lastSkinTrack or 0)) < 0.5 then return end
+    if (now - (S.lastSkinTrack or 0)) < SKIN_TRACK_INTERVAL then return end
     S.lastSkinTrack = now
     local loc = {}
     local invByIdx = {}
@@ -1166,6 +1389,8 @@ local function trackSkinBindings()
     end
     local lockerLoc = nil
     local lockerByIdxNow = nil
+    local pendingIndex = nil
+    local wantedClasses = nil
     local function ensureLocker()
         if lockerLoc then return end
         lockerLoc = {}
@@ -1184,7 +1409,7 @@ local function trackSkinBindings()
         if (rec.mods or "") ~= "" and mods ~= rec.mods then return false end
         return true
     end
-    local refreshLocker = (now - (S.lastLockerTrack or 0)) >= 2.0
+    local refreshLocker = (now - (S.lastLockerTrack or 0)) >= SKIN_LOCKER_INTERVAL
     for _, rec in ipairs(S.skinRecords) do
         local handled = false
         -- A record kept from an earlier load with no usable location may be
@@ -1192,17 +1417,28 @@ local function trackSkinBindings()
         -- the exact same mods.  The locker is refreshed on the normal 2s
         -- cadence; equipment and the carried inventory are always current.
         if not rec.itemName then
-            if refreshLocker then ensureLocker() end
-            local item, container, idx = exactModsCandidate(rec, invByIdx, lockerByIdxNow or {}, boundNames)
-            if validObj(item) then
-                local n = fullNameOf(item)
-                if n and not boundNames[n] then
-                    boundNames[n] = true
-                    rec.itemName, rec.container, rec.index = n, container, idx
-                    local cls, dur, ammo, mods = itemSkinInfo(item)
-                    rec.class, rec.dur, rec.ammo, rec.mods = cls, dur, ammo, mods
-                    S.skinBindings[n] = rec
-                    S.skinBindingsDirty = true
+            if refreshLocker then
+                ensureLocker()
+                if not pendingIndex then
+                    if not wantedClasses then
+                        wantedClasses = {}
+                        for _, pendingRec in ipairs(S.skinRecords) do
+                            if not pendingRec.itemName then wantedClasses[pendingRec.class or ""] = true end
+                        end
+                    end
+                    pendingIndex = buildPendingCandidates(invByIdx, lockerByIdxNow or {}, boundNames, wantedClasses)
+                end
+                local candidates = pendingIndex[(rec.class or "") .. "|" .. tostring(rec.mods or "")]
+                if candidates and #candidates == 1 then
+                    local c = candidates[1]
+                    if validObj(c.item) and not boundNames[c.name] then
+                        boundNames[c.name] = true
+                        rec.itemName, rec.container, rec.index = c.name, c.container, c.index
+                        local cls, dur, ammo, mods = itemSkinInfo(c.item)
+                        rec.class, rec.dur, rec.ammo, rec.mods = cls, dur, ammo, mods
+                        S.skinBindings[c.name] = rec
+                        S.skinBindingsDirty = true
+                    end
                 end
             end
             handled = true
@@ -1232,8 +1468,7 @@ local function trackSkinBindings()
             local n = rec.itemName
             local l = n and loc[n] or nil
             if not l then
-                local needLocker = refreshLocker or (rec.container ~= "locker" and rec.container ~= "unknown")
-                if needLocker then
+                if refreshLocker then
                     ensureLocker()
                     l = n and lockerLoc[n] or nil
                     if not l then
@@ -1301,6 +1536,16 @@ local function readWeapon(tab)
 end
 
 local function publish(force)
+    local now = os.clock()
+    if not force and not S.stateDirty then
+        -- While the UI is hidden there is no consumer for changing parts,
+        -- ammo, catalog, or muzzle rows.  Only readiness/notice transitions
+        -- (stateDirty) are published; ShowOverlay sets ui_view.txt=1 and the
+        -- next tick forces a full fresh publication for the visible UI.
+        if not S.overlayVisible then return end
+        if S.lastPublish and (now - S.lastPublish) < STATE_PUBLISH_INTERVAL then return end
+    end
+    S.lastPublish = now
     local lines = { "STATE\t1" }
     if S.ready and validObj(S.pc) and validObj(S.eq) and validObj(S.locker) then
         local parts, order, stock, chemicals = scanLocker()
@@ -1330,12 +1575,26 @@ local function publish(force)
     end
     lines[#lines + 1] = string.format("NOTICE\t%d\t%s\t%s", S.noticeId, S.noticeCode, S.noticeDetail)
     lines[#lines + 1] = "END"
+    local text = table.concat(lines, "\n") .. "\n"
+    -- Avoid waking the overlay process and rewriting the state file when
+    -- nothing changed.  The UI compares the full raw text on every visible
+    -- poll, so byte-identical rewrites were wasted work.
+    if text == S.lastStateText then
+        S.stateDirty = false
+        return
+    end
+    S.lastStateText = text
     local ok, err = pcall(function()
         local f = assert(io.open(statePath, "w"))
-        f:write(table.concat(lines, "\n") .. "\n")
+        f:write(text)
         f:close()
     end)
-    if not ok then log("state write failed", tostring(err)) end
+    if not ok then
+        S.stateDirty = true
+        log("state write failed", tostring(err))
+    else
+        S.stateDirty = false
+    end
 end
 
 local function findStack(className)
@@ -1681,10 +1940,19 @@ local function resolveComponents()
 end
 
 local function tick()
+    local viewNow = overlayVisibleNow()
+    if viewNow ~= S.overlayVisible then
+        S.overlayVisible = viewNow
+        if viewNow then S.stateDirty = true end
+    end
     -- resolve game objects
     if not (validObj(S.pc) and validObj(S.pawn) and validObj(S.eq) and validObj(S.locker)) then
         local pc, pawn = acquirePlayer()
+        local wasReady = S.ready
         S.ready = false
+        -- A new community/save may be loading.  Never carry the previous
+        -- community's scope into the new one.
+        S.communityKey, S.communityName, S.communityStoreFile = nil, "", nil
         S.skinBindingsLoaded = false
         S.skinBindings, S.skinRecords = {}, {}
         S.lastSkinTrack, S.lastLockerTrack, S.lastSkinInitTry = 0, 0, 0
@@ -1696,11 +1964,13 @@ local function tick()
                 S.locker = acquireLocker(pc)
                 if validObj(S.locker) then
                     S.ready = true
+                    if not wasReady then S.stateDirty = true end
                     if not S.catalog then S.catalog = buildCatalog() end
                     if not S.catalog then S.ready = false end
                 end
             end
         end
+        if wasReady ~= S.ready then S.stateDirty = true end
     end
     resolveComponents()
     if S.ready then
@@ -1772,7 +2042,11 @@ do
         log("removed legacy fire-mode store", legacyFireStorePath)
     end
 end
-log("backend v2.2.8 starting from", root, "legacySkins", #sortedKeys(S.skinStore), "loop", GAME_THREAD_LOOP and "game" or "async")
+log("backend v" .. VERSION .. " starting from", root, "legacySkins", #sortedKeys(S.skinStore), "loop", GAME_THREAD_LOOP and "game" or "async")
+do
+    local vf = io.open(viewPath, "w")
+    if vf then vf:write("0"); vf:close() end
+end
 launchOverlay(false)
 local loopFn = GAME_THREAD_LOOP and LoopInGameThreadWithDelay or LoopAsync
 loopFn(140, function()
