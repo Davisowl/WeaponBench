@@ -144,7 +144,7 @@ namespace WeaponBench
         [StructLayout(LayoutKind.Sequential)] private struct CURSORINFO { public int cbSize; public int flags; public IntPtr hCursor; public POINT ptScreenPos; }
         [DllImport("user32.dll")] private static extern bool GetCursorInfo(ref CURSORINFO pci);
 
-        private readonly string statePath, cmdPath;
+        private readonly string statePath, cmdPath, viewPath;
         private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         private ParsedState state = null;
         private string lastRaw = "";
@@ -188,6 +188,7 @@ namespace WeaponBench
         {
             statePath = stateFile;
             cmdPath = cmdFile;
+            viewPath = Path.Combine(Path.GetDirectoryName(statePath), "ui_view.txt");
             Text = "WeaponBench · Armory";
             FormBorderStyle = FormBorderStyle.None;
             ClientSize = new Size(W, H);
@@ -202,6 +203,7 @@ namespace WeaponBench
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             timer.Interval = 110;
             timer.Tick += TimerTick;
+            SetViewFlag(false);
         }
 
         // =====================================================================
@@ -216,19 +218,40 @@ namespace WeaponBench
                 hookHandle = SetKeyboardWindowsHook(WH_KEYBOARD_LL, hookProc, GetModuleHandle(null), 0);
                 if (hookHandle != IntPtr.Zero)
                 {
-                    mouseHookProc = new LowLevelMouseProc(MouseHookCallback);
-                    mouseHookHandle = SetMouseWindowsHook(WH_MOUSE_LL, mouseHookProc, GetModuleHandle(null), 0);
-        DebugLog("v2.2.8 hooks installed; mouse=" + (mouseHookHandle != IntPtr.Zero));
+                    // The mouse hook is installed only while the workbench is visible.
+                    // Keeping it active during normal play made every physical mouse
+                    // event cross into managed code and added input/frame jitter.
+                    DebugLog("v2.2.9 keyboard hook installed; mouse hook deferred until visible");
                 }
                 else
                 {
                     int err = Marshal.GetLastWin32Error();
                     registeredHotkey = RegisterHotKey(Handle, HOTKEY_ID, 0x0001u | 0x4000u, 0x46u);
                     if (!registeredHotkey) registeredHotkey = RegisterHotKey(Handle, HOTKEY_ID, 0x0001u, 0x46u);
-        DebugLog("v2.2.8 keyboard hook failed (" + err + "), fallback RegisterHotKey=" + registeredHotkey);
+                    DebugLog("v2.2.9 keyboard hook failed (" + err + "), fallback RegisterHotKey=" + registeredHotkey);
                 }
             }
             catch (Exception ex) { DebugLog("hook init exception " + ex.Message); }
+        }
+
+        private void InstallMouseHook()
+        {
+            if (mouseHookHandle != IntPtr.Zero) return;
+            try
+            {
+                if (mouseHookProc == null) mouseHookProc = new LowLevelMouseProc(MouseHookCallback);
+                mouseHookHandle = SetMouseWindowsHook(WH_MOUSE_LL, mouseHookProc, GetModuleHandle(null), 0);
+            }
+            catch { }
+        }
+
+        private void RemoveMouseHook()
+        {
+            if (mouseHookHandle != IntPtr.Zero)
+            {
+                try { UnhookWindowsHookEx(mouseHookHandle); } catch { }
+                mouseHookHandle = IntPtr.Zero;
+            }
         }
 
         private void RefreshGamePid()
@@ -581,13 +604,14 @@ namespace WeaponBench
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             timer.Stop();
+            SetViewFlag(false);
             ReleaseCursorLock();
             try { if (cursorNudgeTimer != null) { cursorNudgeTimer.Stop(); cursorNudgeTimer.Dispose(); cursorNudgeTimer = null; } } catch { }
             try { if (cursorNudgeForm != null) { cursorNudgeForm.Close(); cursorNudgeForm.Dispose(); cursorNudgeForm = null; } } catch { }
             foreach (Image img in skinImages.Values) { try { img.Dispose(); } catch { } }
             skinImages.Clear();
             if (hookHandle != IntPtr.Zero) { UnhookWindowsHookEx(hookHandle); hookHandle = IntPtr.Zero; }
-            if (mouseHookHandle != IntPtr.Zero) { UnhookWindowsHookEx(mouseHookHandle); mouseHookHandle = IntPtr.Zero; }
+            RemoveMouseHook();
             if (registeredHotkey) { UnregisterHotKey(Handle, HOTKEY_ID); registeredHotkey = false; }
             base.OnFormClosing(e);
         }
@@ -616,21 +640,34 @@ namespace WeaponBench
             if (Visible) HideOverlay(); else ShowOverlay();
         }
 
+        private void SetViewFlag(bool visible)
+        {
+            try
+            {
+                File.WriteAllText(viewPath, visible ? "1" : "0", new UTF8Encoding(false));
+            }
+            catch { }
+        }
+
         private void ShowOverlay()
         {
+            SetViewFlag(true);
             lastRaw = "\0";
             PollStateFile();
             Rectangle area = Screen.PrimaryScreen.WorkingArea;
             Location = new Point(area.X + Math.Max(0, (area.Width - W) / 2), area.Y + Math.Max(0, (area.Height - H) / 2));
             Show();
+            InstallMouseHook();
             ForceForegroundAndCursor();
             Invalidate();
         }
 
         private void HideOverlay()
         {
+            SetViewFlag(false);
             ReleaseCursorLock();
             Hide();
+            RemoveMouseHook();
             RestoreGameFocus();
         }
 
@@ -651,9 +688,18 @@ namespace WeaponBench
                 if (kind == 2) ForceForegroundAndCursor();
                 else if (kind == 3) ReleaseCursorLock();
                 else if (kind == 1) EnsureCursorClip();
+                PollStateFile();
+                NudgeCursorAfterLoad();
             }
-            PollStateFile();
-            NudgeCursorAfterLoad();
+            else if (ticks % 4 == 0)
+            {
+                // Hidden during normal gameplay: poll only ~2.3Hz.  Polling is
+                // still needed briefly after a save loads so the cursor nudge can
+                // run, but the previous ~9Hz hidden polling/refresh was wasted
+                // work.  ShowOverlay() always forces a fresh read immediately.
+                PollStateFile();
+                NudgeCursorAfterLoad();
+            }
             if (commandPending && (DateTime.Now - commandSentAt).TotalMilliseconds > 2500)
             {
                 commandPending = false;
@@ -1616,7 +1662,7 @@ namespace WeaponBench
         private void DrawFooter(Graphics g)
         {
             DrawLeft(g, Loc.T("Alt + F  打开 / 关闭   ·   Esc  关闭", "Alt + F  Open / Close   ·   Esc  Close"), ArmoryFonts.Footer, ArmoryColors.Faint, new Rectangle(PAD + 2, 672, 620, 24));
-        DrawRight(g, "WeaponBench  v2.2.8", ArmoryFonts.Footer, ArmoryColors.Faint, new Rectangle(W - PAD - 320, 672, 320, 24));
+            DrawRight(g, "WeaponBench  v2.2.9", ArmoryFonts.Footer, ArmoryColors.Faint, new Rectangle(W - PAD - 320, 672, 320, 24));
         }
     }
 }
